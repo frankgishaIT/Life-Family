@@ -1,0 +1,82 @@
+// Two people using the running app in real browsers.
+import { chromium } from 'playwright';
+const URL = process.env.APP_URL || 'http://localhost:18090';
+const b = await chromium.launch(); const errs = [];
+const open = async (w = 1280, h = 900) => { const c = await b.newContext({ viewport: { width: w, height: h } }); const p = await c.newPage();
+  p.on('pageerror', e => errs.push('pageerror ' + e.message)); p.on('console', m => { if (m.type() === 'error' && !/fonts\.g|ERR_FAILED|ERR_NAME|net::/.test(m.text())) errs.push('console ' + m.text()); });
+  await p.route(/fonts\.(googleapis|gstatic)/, r => r.abort()); await p.goto(URL); return p; };
+const toast = async p => (await p.waitForSelector('.toast').then(e => e.textContent()).catch(() => '')).trim();
+const A = await open();
+await A.screenshot({ path: 'shots/01-signin.png' });
+await A.click('text=Create account'); await A.fill('#nm', 'Aline Uwase'); await A.fill('#em', 'aline@example.com'); await A.fill('#pw', 'correct horse battery');
+await A.click('button.primary'); await A.waitForSelector('text=Welcome, Aline');
+await A.screenshot({ path: 'shots/02-onboarding.png' });
+await A.fill('#fn', 'Uwase family'); await A.click('text=Create family'); console.log('1', await toast(A));
+await A.click('nav.side >> text=Money');
+await A.fill('#an', 'Bank of Kigali'); await A.selectOption('#at', 'Current account'); await A.fill('#ao', '600000'); await A.click('button:has-text("Add account")'); console.log('2', await toast(A));
+await A.click('main .ctx >> text=Uwase family'); await A.fill('#an', 'Family pool'); await A.fill('#ao', '0'); await A.click('button:has-text("Add account")');
+await A.click('nav.side >> text=Family');
+await A.click('button:has-text("Create invite code")'); const code = (await A.textContent('.code')).trim(); console.log('3 code', code);
+await A.screenshot({ path: 'shots/03-invite.png', fullPage: true });
+// Eric joins
+const E = await open(390, 844);
+await E.click('text=Create account'); await E.fill('#nm', 'Eric Uwase'); await E.fill('#em', 'eric@example.com'); await E.fill('#pw', 'another good passphrase'); await E.click('button.primary');
+await E.fill('#jc', code.toLowerCase()); await E.click('text=Join family'); console.log('4', await toast(E));
+// Aline: contribution, task, event
+await A.reload(); await A.click('nav.side >> text=Record');
+await A.click('.seg >> text=To family'); await A.fill('#amt', '200000'); await A.click('.primary'); console.log('5', await toast(A));
+await A.click('nav.side >> text=Family'); await A.click('main .ctx >> text=Uwase family');
+await A.selectOption(`select[id^="r-"]`, 'coadmin'); console.log('6', await toast(A));
+await A.fill('#nt', 'Buy maize flour'); await A.selectOption('#nw', { label: 'Eric Uwase' }); await A.click('form.inline >> text=Add'); console.log('7', await toast(A));
+await A.fill('#ev', 'Parents meeting'); await A.click('button:has-text("Add event")');
+await A.fill('#ev', 'Doctor'); await A.click('text=Only me'); await A.click('button:has-text("Add event")');
+await A.screenshot({ path: 'shots/04-family.png', fullPage: true });
+await A.click('nav.side >> text=Money'); await A.click('main .ctx >> text=Me'); await A.screenshot({ path: 'shots/05-money.png', fullPage: true });
+// Eric's view on a phone
+await E.reload(); await E.waitForSelector('h1');
+await E.click('.tabs >> text=Money'); console.log('8 eric accounts (me):', await E.locator('.acct .t').allTextContents());
+await E.click('main .ctx >> text=Uwase family'); console.log('9 eric accounts (family):', await E.locator('.acct .t').allTextContents(), await E.locator('.total b').allTextContents());
+await E.screenshot({ path: 'shots/06-eric-phone-money.png', fullPage: true });
+await E.click('.tabs >> text=More'); await E.click('main button.rowbtn:has-text("Family")'); console.log('10 eric events:', await E.locator('.card:has(h2:text("Calendar")) .t').allTextContents());
+await E.click('#t-' + (await E.getAttribute('input[id^="t-"]', 'id')).slice(2)); console.log('11', await toast(E));
+await E.click('.tabs >> text=Home'); await E.screenshot({ path: 'shots/07-eric-phone-home.png', fullPage: true });
+// Eric tries to use Aline's account directly through the API
+const st = await E.evaluate(async () => (await fetch('/api/state')).json());
+const bad = await E.evaluate(async () => (await fetch('/api/entries', { method: 'POST', headers: { 'content-type': 'application/json', 'x-lfe': '1' }, body: JSON.stringify({ type: 'expense', amount: 1, fromId: 'guess', date: '2026-01-01' }) })).status);
+console.log('12 eric state has aline bank?', JSON.stringify(st).includes('Bank of Kigali'), '| forged post status', bad);
+// ---- release 0.2: assets, documents, messages ----
+await A.click('nav.side >> text=Assets'); await A.click('main .ctx >> text=Me'); await A.click('text=Record an asset');
+await A.fill('#an', 'Plot in Kacyiru'); await A.fill('#af-District', 'Gasabo'); await A.fill('#aav', '20000000');
+await A.click('text=Me and others, in shares'); await A.fill('#jp-0', '40'); await A.click('button:has-text("Save asset")'); console.log('15', await toast(A));
+await E.click('.tabs >> text=More'); await E.click('main button.rowbtn:has-text("Assets")'); await E.click('main .ctx >> text=Me');
+await E.click('text=Plot in Kacyiru'); console.log('16 eric sees asset:', await E.locator('.detail .chip').first().textContent(), '|', await E.locator('.hero .big').textContent());
+await E.screenshot({ path: 'shots/09-eric-phone-asset.png', fullPage: true });
+await A.click('nav.side >> text=Documents'); await A.click('main .ctx >> text=Uwase family'); await A.click('button:has-text("Add document")');
+await A.setInputFiles('form input[type=file]', { name: 'virus.exe', mimeType: 'application/x-msdownload', buffer: Buffer.from('MZ') }); console.log('17 bad file:', await A.textContent('form .err'));
+await A.setInputFiles('form input[type=file]', { name: 'Land title.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4\n%%EOF') });
+await A.selectOption('#dc', 'Land and property'); await A.waitForTimeout(4200); await A.click('button:has-text("Save document")'); await A.waitForSelector('main .rowbtn:has-text("Land title")'); console.log('18', await toast(A), '|', await A.locator('main .rowbtn .t').allTextContents());
+await A.screenshot({ path: 'shots/10-library.png', fullPage: true });
+await A.click('nav.side >> text=Messages'); await A.click('.convs button.rowbtn:has-text("Uwase family")');
+await A.fill('#mt', 'Land title is in the library'); await A.click('button:has-text("Send")'); await A.waitForSelector('.msg.me');
+await E.click('.tabs >> text=Chat'); await E.click('.convs button.rowbtn:has-text("Uwase family")'); await E.waitForSelector('.msg:has-text("Land title")');
+await E.fill('#mt', 'Thank you!'); await E.press('#mt', 'Enter'); await A.waitForSelector('.msg:has-text("Thank you!")', { timeout: 8000 }); console.log('19 messages both ways:', await A.locator('.msg .txt').allTextContents());
+await E.screenshot({ path: 'shots/11-eric-phone-chat.png' });
+const lib = await E.evaluate(async () => (await (await fetch('/api/state')).json()).docs.map(d => d.title));
+console.log('20 eric (co-admin) sees family library:', lib);
+// ---- release 0.3: plan ----
+await A.click('nav.side >> text=Plan'); await A.click('main .ctx >> text=Uwase family'); await A.click('[role=tab]:has-text("Budgets")'); await A.click('button:has-text("New budget")');
+await A.fill('#bn', 'Food'); await A.fill('#bp', '50000'); await A.click('button:has-text("Create budget")'); console.log('21', await toast(A));
+await A.click('nav.side >> text=Record'); await A.fill('#amt', '45000'); await A.click('.modal .chips button:has-text("Family pool")');
+console.log('22 warning before saving:', await A.textContent('.modal .warnline'));
+await A.click('.modal button.primary'); await A.click('nav.side >> text=Home');
+console.log('23 home:', await A.locator('section:has(h2:has-text("Budgets to watch")) .chip').textContent());
+await A.click('nav.side >> text=Plan'); await A.click('[role=tab]:has-text("Savings")'); await A.click('button:has-text("New goal")');
+await A.fill('#gn', 'School fees'); await A.fill('#gt', '300000'); await A.click('button:has-text("Create goal")');
+await E.click('.tabs >> text=More'); await E.click('main button.rowbtn:has-text("Plan")'); await E.click('main .ctx >> text=Uwase family'); await E.click('[role=tab]:has-text("Savings")');
+await E.click('.plan-item .head'); await E.fill('.plan-item input[type=number]', '20000'); await E.selectOption('.plan-item select', { index: 1 }); await E.click('.plan-item button:has-text("Add")');
+await E.waitForTimeout(400); console.log('24 eric added to family savings:', await E.locator('.plan-item .head .r b').textContent(), '| can withdraw:', await E.locator('text=Take money out').count());
+await E.screenshot({ path: 'shots/12-eric-phone-savings.png', fullPage: true });
+await A.click('nav.side >> text=Ledger'); await A.screenshot({ path: 'shots/08-ledger.png', fullPage: true });
+await A.click('.userbox'); await A.click('button:has-text("Sign out")'); await A.waitForSelector('h1:text("Sign in")'); console.log('13 signed out');
+await A.fill('#em', 'aline@example.com'); await A.fill('#pw', 'wrong password!!'); await A.click('button.primary'); console.log('14', await A.textContent('.err'));
+console.log('errors:', errs); await b.close();

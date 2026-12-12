@@ -1,0 +1,15 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Run Life & Family",
+      "type": "node",
+      "request": "launch",
+      "preLaunchTask": "Build",
+      "program": "${workspaceFolder}/dist/server.js",
+      "runtimeArgs": ["--disable-warning=ExperimentalWarning"],
+      "env": { "PORT": "8080", "PUBLIC_ORIGIN": "http://localhost:8080", "DATA_DIR": "${workspaceFolder}/data" },
+      "sourceMaps": true
+    }
+  ]
+}

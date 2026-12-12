@@ -1,0 +1,8 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    { "label": "Build", "type": "shell", "command": "npm run build", "group": "build", "problemMatcher": [] },
+    { "label": "Fill database with sample data", "type": "shell", "command": "npm run seed", "problemMatcher": [] },
+    { "label": "Run tests", "type": "shell", "command": "npm test", "group": "test", "problemMatcher": [] }
+  ]
+}
