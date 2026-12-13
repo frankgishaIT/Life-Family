@@ -136,7 +136,7 @@ Settings come from environment variables:
 | `PUBLIC_ORIGIN` | `http://localhost:8080` | The exact address people use, such as `https://family.example.rw`. Must match, or every change is refused. |
 | `PORT` | `8080` | Port to listen on |
 | `DATA_DIR` | `./data` | Where the database file `app.db`, uploaded `files/` and `backups/` go |
-| `TRUST_PROXY` | `false` | Set `true` behind Caddy or another proxy, so sign-in throttling sees the real address |
+| `TRUST_PROXY` | `false` | Set `true` behind Nginx or another proxy, so sign-in throttling sees the real address |
 
 Tests: `npm test` runs the API and security tests. `node test/browser.mjs` runs a two-person browser test against a running server (set `APP_URL`).
 
@@ -157,22 +157,40 @@ You need:
 - A server with Ubuntu 22.04 or 24.04, 1 CPU and 1 GB of memory, from a data centre in Rwanda (the hosting decision).
 - A domain name, with its DNS **A record** pointing to the server's IP address.
 
-1. **Install Docker** on the server, using the instructions on docs.docker.com for Ubuntu.
-2. **Copy this folder to the server**, for example with `scp -r life-family user@server:` or from your Git repository.
-3. **Set your domain:**
+The app runs in Docker and listens only on `127.0.0.1:8080`, inside the server. **Nginx** on the server gives it HTTPS and passes requests to it.
+
+1. **Install Docker** (instructions on docs.docker.com for Ubuntu), and Nginx with Certbot:
    ```sh
-   cd life-family
-   cp .env.example .env
-   nano .env            # DOMAIN=family.yourdomain.rw
+   sudo apt install nginx certbot python3-certbot-nginx
    ```
-4. **Start it:**
+2. **Get the code** on the server, from your Git repository:
+   ```sh
+   git clone https://github.com/risemotive-info/Life-Family.git life-family
+   cd life-family
+   ```
+3. **Settings:**
+   ```sh
+   cp .env.example .env
+   nano .env            # DOMAIN=family.yourdomain.rw, and the email settings
+   ```
+4. **Start the app:**
    ```sh
    docker compose up -d --build
    ```
-   Caddy gets a free HTTPS certificate for your domain automatically. Ports 80 and 443 must be open in the server's firewall.
-5. Open `https://your-domain` and create the first account. That person creates the family and becomes its administrator.
+5. **Nginx and HTTPS:**
+   ```sh
+   sudo cp deploy/nginx.conf /etc/nginx/sites-available/life-family
+   sudo nano /etc/nginx/sites-available/life-family      # put your domain on the server_name line
+   sudo ln -s /etc/nginx/sites-available/life-family /etc/nginx/sites-enabled/
+   sudo nginx -t && sudo systemctl reload nginx
+   sudo certbot --nginx -d family.yourdomain.rw
+   ```
+   Ports 80 and 443 must be open in the server's firewall. Port 8080 must **not** be: the app is reached only through Nginx.
+6. Open `https://your-domain` and create the first account. That person creates the family and becomes its administrator.
 
-**Updates:** copy the new code over, then run `docker compose up -d --build`. The database stays in the `appdata` volume.
+Two settings must match, or sign-in is refused: `DOMAIN` in `.env` must be the exact address people type (the app accepts requests only from `https://DOMAIN`), and Nginx must replace `X-Forwarded-For` as `deploy/nginx.conf` does, because the app uses it for its limits on password guessing.
+
+**Updates:** `git pull`, then `docker compose up -d --build`. The database stays in the `appdata` volume.
 
 **Logs:** `docker compose logs -f app`
 
@@ -214,5 +232,5 @@ test/plan.test.ts      tests for budgets, savings goals, loans, income and net w
 test/lang.test.ts      tests for languages and translation files
 test/reset.test.ts     tests for password reset and the email sender
 test/browser.mjs       two-person browser test
-deploy/                Caddy config and backup script
+deploy/                Nginx site config and backup script
 ```

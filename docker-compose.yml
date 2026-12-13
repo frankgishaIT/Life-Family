@@ -1,4 +1,5 @@
-# Runs the app behind Caddy, which gets and renews the HTTPS certificate automatically.
+# Runs the app on 127.0.0.1:8080, reachable only from this server. The server's own web server (Nginx, see
+# deploy/nginx.conf) gives it HTTPS and passes requests to it. Nothing outside the server can reach port 8080 directly.
 services:
   app:
     build: .
@@ -18,5 +19,3 @@ services:
       - "127.0.0.1:8080:8080"
 volumes:
   appdata:
-  caddydata:
-  caddyconfig:

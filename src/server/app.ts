@@ -307,7 +307,8 @@ export function createApp(cfg: Config) {
     for (const [k, v] of Object.entries(SEC_HEADERS)) res.setHeader(k, v);
     const url = new URL(req.url || '/', 'http://x'), method = req.method || 'GET';
     if (!url.pathname.startsWith('/api/')) { if (method !== 'GET' && method !== 'HEAD') { res.writeHead(405); res.end(); return; } serveStatic(url.pathname, res); return; }
-    const ip = (cfg.trustProxy ? String(req.headers['x-forwarded-for'] || '').split(',')[0].trim() : '') || req.socket.remoteAddress || '?';
+    // Behind a proxy, the address the proxy itself saw is the LAST one in X-Forwarded-For; earlier ones are whatever the visitor sent, and could be made up.
+    const ip = (cfg.trustProxy ? String(req.headers['x-forwarded-for'] || '').split(',').pop()!.trim() : '') || req.socket.remoteAddress || '?';
     try {
       if (method !== 'GET') {
         // Cross-site request protection: same origin only, plus a custom header a form cannot send.
