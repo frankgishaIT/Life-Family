@@ -9,7 +9,7 @@
   "scripts": {
     "build": "node build.mjs",
     "start": "node --disable-warning=ExperimentalWarning dist/server.js",
-    "dev": "node build.mjs && node --disable-warning=ExperimentalWarning dist/server.js",
+    "dev": "node build.mjs && node --env-file-if-exists=.env --disable-warning=ExperimentalWarning dist/server.js",
     "seed": "node --disable-warning=ExperimentalWarning dist/server.js seed",
     "backup": "node --disable-warning=ExperimentalWarning dist/server.js backup",
     "reset-password": "node --disable-warning=ExperimentalWarning dist/server.js reset-password",
