@@ -6,6 +6,12 @@ services:
     environment:
       PUBLIC_ORIGIN: https://${DOMAIN}
       TRUST_PROXY: "true"
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_SECURE: ${SMTP_SECURE:-starttls}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASS: ${SMTP_PASS:-}
+      MAIL_FROM: ${MAIL_FROM:-}
     volumes:
       - appdata:/data
     expose:

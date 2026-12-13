@@ -22,7 +22,10 @@ export function App() {
   const [, setLangTick] = useState(() => { setLang(savedLang()); return 0; });
   const changeLang = (l: Lang) => { setLang(l); setLangTick(n => n + 1); };
   if (s && s.me.lang && s.me.lang !== getLang()) setLang(s.me.lang);
-  useEffect(() => { api('GET', '/api/state').then(x => { setS(x); setPhase('in'); }, e => { if ((e as ApiError).status === 0) setOffline(true); setPhase('signed-out'); }); }, []);
+  // a reset link (#reset=…) opens the "choose a new password" form, even on a device where someone is signed in
+  const [resetToken] = useState(() => { const m = /^#reset=([A-Za-z0-9_-]+)$/.exec(location.hash); if (m) history.replaceState(null, '', location.pathname); return m ? m[1] : ''; });
+  useEffect(() => { const h = () => { if (/^#reset=/.test(location.hash)) location.reload(); }; addEventListener('hashchange', h); return () => removeEventListener('hashchange', h); }, []);
+  useEffect(() => { if (resetToken) { setPhase('signed-out'); return; } api('GET', '/api/state').then(x => { setS(x); setPhase('in'); }, e => { if ((e as ApiError).status === 0) setOffline(true); setPhase('signed-out'); }); }, []);
   useEffect(() => { if (!toast) return; const timer = setTimeout(() => setToast(''), 4000); return () => clearTimeout(timer); }, [toast]);
   useEffect(() => { const on = () => setOffline(false), off = () => setOffline(true); addEventListener('online', on); addEventListener('offline', off); return () => { removeEventListener('online', on); removeEventListener('offline', off); }; }, []);
   useEffect(() => { if (s) setUnread(s.unread); }, [s]);
@@ -37,7 +40,7 @@ export function App() {
     catch (e) { const err = e as ApiError; if (err.status === 401) { setS(null); setPhase('signed-out'); } setToast(tx(err.message)); return false; }
   };
   if (phase === 'loading') return <p className="empty">{t("Loading…")}</p>;
-  if (phase === 'signed-out' || !s) return <Auth onIn={x => { setS(x); setPhase('in'); setView('home'); setCtx('me'); }} offline={offline} changeLang={changeLang} />;
+  if (phase === 'signed-out' || !s) return <Auth onIn={x => { setS(x); setPhase('in'); setView('home'); setCtx('me'); }} offline={offline} changeLang={changeLang} resetToken={resetToken} />;
   if (s.families.length === 0 && view !== 'profile') return <Shell s={s} view={view} setView={setView} act={act} setPhase={setPhase} openQuick={() => setQuick(true)} toast={toast} offline={offline} unread={unread}><Onboarding s={s} act={act} /></Shell>;
   const p: P = { s, ctx, setCtx, act, go: setView, openQuick: () => setQuick(true), put: setS, say: setToast };
   return <Shell s={s} view={view} setView={setView} act={act} setPhase={setPhase} openQuick={() => setQuick(true)} toast={toast} offline={offline} unread={unread}>
@@ -87,27 +90,60 @@ function Shell({ s, view, setView, children, openQuick, toast, offline, unread }
 function LangPick({ value, onPick }: { value: Lang; onPick: (l: Lang) => void }) {
   return <div className="seg langs" role="radiogroup" aria-label="Language / Ururimi / Langue">{LANGS.map(([k, l]) => <button key={k} type="button" role="radio" aria-checked={value === k} className={value === k ? 'on' : ''} lang={k} onClick={() => onPick(k)}>{l}</button>)}</div>;
 }
-function Auth({ onIn, offline, changeLang }: { onIn: (s: State) => void; offline: boolean; changeLang: (l: Lang) => void }) {
-  const [mode, setMode] = useState<'in' | 'up'>('in');
+function Auth({ onIn, offline, changeLang, resetToken }: { onIn: (s: State) => void; offline: boolean; changeLang: (l: Lang) => void; resetToken: string }) {
+  type Mode = 'in' | 'up' | 'forgot' | 'sent' | 'reset';
+  const [mode, setMode] = useState<Mode>(resetToken ? 'reset' : 'in');
   const [name, setName] = useState(''); const [email, setEmail] = useState(''); const [pw, setPw] = useState(''); const [err, setErr] = useState(''); const [busy, setBusy] = useState(false);
-  const submit = async (e: React.FormEvent) => { e.preventDefault(); setBusy(true); setErr('');
-    try { onIn(await api('POST', mode === 'in' ? '/api/auth/login' : '/api/auth/signup', mode === 'in' ? { email, password: pw } : { name, email, password: pw, lang: getLang() })); }
-    catch (x) { setErr((x as Error).message); } finally { setBusy(false); } };
+  const [code, setCode] = useState(''), [pw2, setPw2] = useState('');
+  const go = (m: Mode) => { setMode(m); setErr(''); setPw(''); setPw2(''); };
+  const run = async (fn: () => Promise<void>) => { setBusy(true); setErr(''); try { await fn(); } catch (x) { setErr(tx((x as Error).message)); } finally { setBusy(false); } };
+  const submit = (e: React.FormEvent) => { e.preventDefault(); run(async () => onIn(await api('POST', mode === 'in' ? '/api/auth/login' : '/api/auth/signup', mode === 'in' ? { email, password: pw } : { name, email, password: pw, lang: getLang() }))); };
+  const ask = (e: React.FormEvent) => { e.preventDefault(); run(async () => { await api('POST', '/api/auth/forgot', { email }); setMode('sent'); }); };
+  const reset = (e: React.FormEvent) => { e.preventDefault(); if (pw !== pw2) return setErr(t('The two passwords are not the same.')); run(async () => onIn(await api('POST', '/api/auth/reset', { token: resetToken || code, password: pw }))); };
+  const head = mode === 'in' ? t("Sign in") : mode === 'up' ? t("Create your account") : mode === 'reset' ? t('Choose a new password') : t('Forgot your password?');
   return <div className="auth"><section className="card">
     <LangPick value={getLang()} onPick={changeLang} />
     <Logo size={56} />
-    <h1>{mode === 'in' ? t("Sign in") : t("Create your account")}</h1>
-    <p className="muted">{t("Your own records stay private. You choose what to share with each family.")}</p>
+    <h1>{head}</h1>
     {offline && <p className="err">{t("You are offline.")}</p>}
-    <div className="tabs2" role="tablist"><button role="tab" aria-selected={mode === 'in'} className={mode === 'in' ? 'on' : ''} onClick={() => setMode('in')}>{t("Sign in")}</button><button role="tab" aria-selected={mode === 'up'} className={mode === 'up' ? 'on' : ''} onClick={() => setMode('up')}>{t("Create account")}</button></div>
-    <form className="stackform" onSubmit={submit}>
-      {mode === 'up' && <><label className="lbl" htmlFor="nm">{t("Your name")}</label><input id="nm" autoComplete="name" value={name} onChange={e => setName(e.target.value)} required /></>}
-      <label className="lbl" htmlFor="em">{t("Email")}</label><input id="em" type="email" autoComplete="email" value={email} onChange={e => setEmail(e.target.value)} required />
-      <label className="lbl" htmlFor="pw">{t("Password")}</label><input id="pw" type="password" autoComplete={mode === 'in' ? 'current-password' : 'new-password'} minLength={mode === 'up' ? 10 : undefined} value={pw} onChange={e => setPw(e.target.value)} required />
-      {mode === 'up' && <p className="muted small-t">{t("At least 10 characters. A short sentence is easy to remember and hard to guess.")}</p>}
+    {(mode === 'in' || mode === 'up') && <>
+      <p className="muted">{t("Your own records stay private. You choose what to share with each family.")}</p>
+      <div className="tabs2" role="tablist"><button role="tab" aria-selected={mode === 'in'} className={mode === 'in' ? 'on' : ''} onClick={() => go('in')}>{t("Sign in")}</button><button role="tab" aria-selected={mode === 'up'} className={mode === 'up' ? 'on' : ''} onClick={() => go('up')}>{t("Create account")}</button></div>
+      <form className="stackform" onSubmit={submit}>
+        {mode === 'up' && <><label className="lbl" htmlFor="nm">{t("Your name")}</label><input id="nm" autoComplete="name" value={name} onChange={e => setName(e.target.value)} required /></>}
+        <label className="lbl" htmlFor="em">{t("Email")}</label><input id="em" type="email" autoComplete="email" value={email} onChange={e => setEmail(e.target.value)} required />
+        <label className="lbl" htmlFor="pw">{t("Password")}</label><input id="pw" type="password" autoComplete={mode === 'in' ? 'current-password' : 'new-password'} minLength={mode === 'up' ? 10 : undefined} value={pw} onChange={e => setPw(e.target.value)} required />
+        {mode === 'up' && <p className="muted small-t">{t("At least 10 characters. A short sentence is easy to remember and hard to guess.")}</p>}
+        <Err e={err} />
+        <button className="primary" disabled={busy}>{busy ? t("Please wait…") : mode === 'in' ? t("Sign in") : t("Create account")}</button>
+      </form>
+      {mode === 'in' && <button className="link" onClick={() => go('forgot')}>{t('Forgot your password?')}</button>}
+    </>}
+    {mode === 'forgot' && <form className="stackform" onSubmit={ask}>
+      <p className="muted">{t('Enter the email you use for Life & Family. We will send you a link to choose a new password.')}</p>
+      <label className="lbl" htmlFor="fem">{t("Email")}</label><input id="fem" type="email" autoComplete="email" value={email} onChange={e => setEmail(e.target.value)} required />
       <Err e={err} />
-      <button className="primary" disabled={busy}>{busy ? t("Please wait…") : mode === 'in' ? t("Sign in") : t("Create account")}</button>
-    </form>
+      <button className="primary" disabled={busy}>{busy ? t("Please wait…") : t('Send me a link')}</button>
+      <button type="button" className="link" onClick={() => go('reset')}>{t('I have a reset code')}</button>
+      <button type="button" className="link" onClick={() => go('in')}>{t('Back to sign in')}</button>
+    </form>}
+    {mode === 'sent' && <div className="stackform">
+      <p>{t('If an account uses {0}, we have sent it a link. It works once, for 30 minutes. Check your spam folder too.', [email])}</p>
+      <p className="muted small-t">{t('No email? Ask whoever runs this Life & Family server for a reset code.')}</p>
+      <button className="link" onClick={() => go('reset')}>{t('I have a reset code')}</button>
+      <button className="link" onClick={() => go('in')}>{t('Back to sign in')}</button>
+    </div>}
+    {mode === 'reset' && <form className="stackform" onSubmit={reset}>
+      {resetToken ? <p className="muted">{t('Choose a new password for your account. You will be signed out on every other device.')}</p>
+        : <><p className="muted">{t('Type the code you were given, then choose a new password. You will be signed out on every other device.')}</p>
+          <label className="lbl" htmlFor="rc">{t('Reset code')}</label><input id="rc" value={code} onChange={e => setCode(e.target.value)} autoComplete="one-time-code" autoCapitalize="characters" placeholder="ABCDE-FGHJK" required /></>}
+      <label className="lbl" htmlFor="np">{t("New password")}</label><input id="np" type="password" autoComplete="new-password" minLength={10} value={pw} onChange={e => setPw(e.target.value)} required />
+      <label className="lbl" htmlFor="np2">{t('New password, again')}</label><input id="np2" type="password" autoComplete="new-password" minLength={10} value={pw2} onChange={e => setPw2(e.target.value)} required />
+      <p className="muted small-t">{t("At least 10 characters. A short sentence is easy to remember and hard to guess.")}</p>
+      <Err e={err} />
+      <button className="primary" disabled={busy}>{busy ? t("Please wait…") : t('Save new password')}</button>
+      <button type="button" className="link" onClick={() => go('in')}>{t('Back to sign in')}</button>
+    </form>}
   </section></div>;
 }
 
@@ -373,7 +409,7 @@ function Ledger({ s }: P) {
             <td>{e.postings.map((x, i) => <div key={i} className="between post"><span>{line(x.line)}</span><span className={x.amount > 0 ? 'pos' : ''}>{R.fmt(x.amount, x.currency, { sign: true })}</span></div>)}</td></tr>)}
         </tbody></table></div></section>
       <section className="card"><h2>{t("Audit log")}</h2>{s.audit.length === 0 && <p className="muted">{t("No activity yet.")}</p>}
-        {s.audit.map((a, i) => <Row key={i} title={`${tx(a.action)}${a.detail ? `: ${a.detail}` : ''}`} sub={`${a.actor} · ${fmtDateTime(new Date(a.at), { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}`} />)}
+        {s.audit.map((a, i) => <Row key={i} title={`${tx(a.action)}${a.detail ? `: ${tx(a.detail)}` : ''}`} sub={`${a.actor} · ${fmtDateTime(new Date(a.at), { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}`} />)}
         <p className="muted small-t">{t("You see your own actions, plus family actions in families you administer.")}</p></section>
     </div>
   </>;
@@ -391,7 +427,7 @@ function Profile({ s, act, signOut }: { s: State; act: Act; signOut: () => void 
       <section className="card"><h2>{t("Password")}</h2><form className="stackform" onSubmit={async e => { e.preventDefault(); if (await act('POST', '/api/me/password', { current: cur, next }, t("Password changed"))) { setCur(''); setNext(''); } }}>
         <label className="lbl" htmlFor="pc">{t("Current password")}</label><input id="pc" type="password" autoComplete="current-password" value={cur} onChange={e => setCur(e.target.value)} required />
         <label className="lbl" htmlFor="pnx">{t("New password")}</label><input id="pnx" type="password" autoComplete="new-password" minLength={10} value={next} onChange={e => setNext(e.target.value)} required />
-        <button className="small">{t("Change password")}</button></form></section>
+        <button className="small">{t("Change password")}</button><p className="muted small-t">{t('Changing it signs you out on your other devices.')}</p></form></section>
       <section className="card"><h2>{t("Language")}</h2><p className="muted small-t">{t("The app's own words change. What people write stays as they wrote it.")}</p>
         <LangPick value={getLang()} onPick={l => { setLang(l); act('PATCH', '/api/me', { lang: l }, t('Language saved')); }} /></section>
       <section className="card"><h2>{t("Sign out")}</h2><p className="muted">{t("Signs you out on this device.")}</p><button className="small ghost" onClick={signOut}>{t("Sign out")}</button></section>

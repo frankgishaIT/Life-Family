@@ -7,8 +7,10 @@ import { Store } from './db';
 import * as R from '../shared/rules';
 import { registerRecords } from './records';
 import { registerPlan } from './plan';
+import { registerReset } from './reset';
+import { makeMailer, Mailer } from './mail';
 
-export interface Config { dbFile: string; publicOrigin: string; staticDir: string; port: number; secureCookies: boolean; trustProxy: boolean; filesDir?: string }
+export interface Config { dbFile: string; publicOrigin: string; staticDir: string; port: number; secureCookies: boolean; trustProxy: boolean; filesDir?: string; mailer?: Mailer }
 export class HttpError extends Error { constructor(public status: number, msg: string) { super(msg); } }
 export const fail = (status: number, msg: string): never => { throw new HttpError(status, msg); };
 /** Returned by a handler that wrote its own response (a file download). */
@@ -139,6 +141,7 @@ export function createApp(cfg: Config) {
     startSession(res, String(u!.id), String(req.headers['user-agent'] || ''));
     return view(String(u!.id));
   });
+  registerReset({ on, store, publicOrigin: origin, mailer: cfg.mailer || makeMailer(null), fail, throttle, hashPassword, startSession, view: (u: string) => view(u) });
   on('POST', '/api/auth/logout', ({ req, res }) => {
     const m = /(?:^|;\s*)lfe_session=([A-Za-z0-9_-]+)/.exec(req.headers.cookie || '');
     if (m) store.run('DELETE FROM sessions WHERE token_hash = ?', sha256(m[1]));
@@ -151,12 +154,14 @@ export function createApp(cfg: Config) {
     if (body.lang !== undefined) store.run('UPDATE users SET lang = ? WHERE id = ?', oneOf(body, 'lang', ['en', 'rw', 'fr'] as const), u);
     return view(u);
   });
-  on('POST', '/api/me/password', ({ uid, body, ip }) => {
+  on('POST', '/api/me/password', ({ uid, body, ip, req }) => {
     const u = need(uid); const failed = throttle(`pw|${ip}|${u}`);
     const row = store.get('SELECT password_hash FROM users WHERE id = ?', u)!;
     if (!checkPassword(String(body.current || ''), String(row.password_hash))) { failed(); fail(400, 'Your current password is not right.'); }
     const next = str(body, 'next', 200, 0); if (next.length < 10) fail(400, 'Use a new password of at least 10 characters.');
-    store.tx(() => { store.run('UPDATE users SET password_hash = ? WHERE id = ?', hashPassword(next), u); store.audit(u, null, 'Changed password', ''); });
+    // a new password signs you out on every other device, in case someone else knew the old one
+    const mine = /(?:^|;\s*)lfe_session=([A-Za-z0-9_-]+)/.exec(req.headers.cookie || '')?.[1] || '';
+    store.tx(() => { store.run('UPDATE users SET password_hash = ? WHERE id = ?', hashPassword(next), u); store.run('DELETE FROM sessions WHERE user_id = ? AND token_hash != ?', u, sha256(mine)); store.audit(u, null, 'Changed password', ''); });
     return { ok: true };
   });
 

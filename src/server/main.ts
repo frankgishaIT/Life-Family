@@ -2,6 +2,8 @@
 import { resolve } from 'node:path';
 import { mkdirSync, existsSync, cpSync } from 'node:fs';
 import { createApp } from './app';
+import { makeMailer, smtpFromEnv } from './mail';
+import { createResetCode, CODE_HOURS } from './reset';
 
 const env = (k: string, d?: string) => { const v = process.env[k] ?? d; if (v === undefined) { console.error(`Missing setting ${k}`); process.exit(1); } return v; };
 const publicOrigin = env('PUBLIC_ORIGIN', 'http://localhost:8080');
@@ -12,7 +14,19 @@ const cfg = {
   staticDir: resolve(env('STATIC_DIR', resolve(__dirname, 'web'))),
   secureCookies: publicOrigin.startsWith('https://'),
   trustProxy: env('TRUST_PROXY', 'false') === 'true',
+  mailer: makeMailer(smtpFromEnv(process.env)),
 };
+
+if (process.argv[2] === 'reset-password') {
+  // For the server operator: a one-time code for someone who cannot use the email link. Check who they are before giving it.
+  const email = process.argv[3];
+  if (!email) { console.error('Usage: npm run reset-password -- someone@example.com'); process.exit(1); }
+  const { store } = createApp(cfg);
+  const r = createResetCode(store, email);
+  if (!r) { console.error(`No account uses ${email}.`); process.exit(1); }
+  console.log(`\nReset code for ${r.name} <${email}>: ${r.code}\nIt works once, for ${CODE_HOURS} hours (until ${new Date(r.expires).toLocaleString()}).\nThey can type it after "Forgot password?" > "I have a reset code", or open:\n${publicOrigin}/#reset=${r.code.replace('-', '')}\n\nGive it only to the person themselves, after checking who they are.\n`);
+  process.exit(0);
+}
 
 if (process.argv[2] === 'backup') {
   // A consistent copy of the database plus every uploaded file, in one dated folder.

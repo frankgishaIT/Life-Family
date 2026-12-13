@@ -208,3 +208,6 @@ textarea{border:1px solid var(--line);border-radius:10px;padding:8px 10px;backgr
 /* ---- release 0.4: languages ---- */
 .seg.langs{margin:0 0 16px}.seg.langs button{min-height:36px;font-size:14px}
 @media(max-width:420px){.seg.langs button{font-size:13px;padding:0 4px}}
+/* ---- release 0.5: password reset ---- */
+.auth .link{align-self:center;display:block;margin:6px auto 0}
+.auth .stackform .link{align-self:flex-start;margin:0}

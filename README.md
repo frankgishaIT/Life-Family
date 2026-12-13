@@ -2,7 +2,7 @@
 
 Personal, family and money records with privacy per record: a family administrator never sees a member's personal accounts unless that member shares them.
 
-This is **release 0.4**. It covers:
+This is **release 0.5**. It covers:
 
 - Accounts with email and password, sessions, and sign out.
 - Families: create, invite by code (one use, 7 days), join several families, change roles, remove members, leave.
@@ -18,12 +18,27 @@ This is **release 0.4**. It covers:
   - **Savings goals**, kept in an account or outside the app (an ikimina, a SACCO share, a cash box), with the amount to put aside each month and an estimated finish date. Family adults can add to a family goal; only administrators can take money out.
   - **Loans**, borrowed and lent, with what is still owed, interest and fees, repayments, and when it will be paid off.
   - **Income sources** (personal only): salary, business, farm, rent and others, with how much to expect each month. Expected income never changes a balance; marking a payment received records it in the ledger.
+- **Forgotten passwords** (new in 0.5): "Forgot your password?" on the sign-in page sends a link by email that works once, for 30 minutes. For someone without email, the server operator can make a one-time code (see below). A reset, or changing your password, signs you out on your other devices.
 - **Languages** (new in 0.4): English, Kinyarwanda and French. Each person picks theirs on the sign-in page or in My profile; it is saved with their account, so it follows them to any phone. Only the app's own words change: names, notes and messages stay as people wrote them.
 - On phones the bottom bar is Home, Money, Record, Chat and More; Plan, Family, Assets, Documents, Ledger and your profile are under More.
 - A double-entry ledger that cannot be edited or deleted, and an audit log.
 - Works on phones and computers, and can be installed on a phone's home screen.
 
 The working prototype of all five phases shows what comes next. The architecture document and the permissions matrix describe the full design.
+
+## Forgotten passwords
+
+**Email.** Set the email settings in `.env` (see `.env.example`): `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE` (`starttls` for port 587, `ssl` for 465), `SMTP_USER`, `SMTP_PASS`, and `MAIL_FROM`. Your email provider gives you these values. Without `SMTP_HOST`, no email is sent: the email, with its link, is printed in the terminal (or the server log), which is how you test it on your computer.
+
+**Reset code from the operator**, for someone who has no access to their email. Check who they are first (in person, or by calling a number you already know), then run:
+
+```
+npm run reset-password -- aline@example.com
+```
+
+On the server: `docker compose exec app node dist/server.js reset-password aline@example.com`. It prints a code like `LTHWS-XG37W` that works once, for 24 hours. They type it after **Forgot your password? › I have a reset code**. Family administrators cannot reset a member's password: that would let them into the member's private records.
+
+Only a hash of each link or code is stored (table `password_resets`). The answer to "Forgot your password?" is the same whether or not the email has an account, and it is limited to 5 requests per 15 minutes per email and per network address.
 
 ## Translations
 
@@ -109,7 +124,8 @@ The whole database is one file: **`data/app.db`**. Click it in VS Code's file li
 | `goals`, `goal_moves` | Savings goals, and money added or taken out (cannot be edited or deleted) |
 | `debts`, `debt_moves` | Loans, and their repayments, interest and fees (cannot be edited or deleted) |
 | `income_sources`, `income_receipts` | Expected income, and each payment received with its ledger entry |
-| `meta` | The database version (now `4`; 0.4 adds a `lang` column to `users`). An older database is upgraded automatically when the app starts. |
+| `password_resets` | Reset links and codes, stored only as a hash, each usable once |
+| `meta` | The database version (now `5`; 0.4 added a `lang` column to `users`, 0.5 the `password_resets` table). An older database is upgraded automatically when the app starts. |
 
 Do not edit the database by hand while the app runs. Changes should go through the app, so its rules apply.
 
@@ -186,6 +202,8 @@ src/server/db.ts       database schema and storage (the only file that knows SQL
 src/server/app.ts      HTTP API, sign-in, security checks
 src/server/records.ts  API for assets, documents, file upload and download, messages
 src/server/plan.ts     API for budgets, savings goals, loans and income
+src/server/reset.ts    forgotten passwords: email links and operator codes
+src/server/mail.ts     sends email over SMTP (or prints it when no SMTP is set up)
 src/server/main.ts     settings and start-up; "backup" command
 src/web/               React app; public/ holds the HTML shell, styles, icons and manifest
 src/web/i18n.ts        languages: t() for screen text, dates in each language
@@ -194,6 +212,7 @@ test/api.test.ts       API and security tests
 test/records.test.ts   tests for assets, documents, files and messages
 test/plan.test.ts      tests for budgets, savings goals, loans, income and net worth
 test/lang.test.ts      tests for languages and translation files
+test/reset.test.ts     tests for password reset and the email sender
 test/browser.mjs       two-person browser test
 deploy/                Caddy config and backup script
 ```

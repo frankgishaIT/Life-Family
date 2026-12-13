@@ -1,6 +1,6 @@
 {
   "name": "life-family",
-  "version": "0.2.0",
+  "version": "0.5.0",
   "private": true,
   "description": "Life & Family: personal, family and money records with per-record privacy.",
   "engines": {
@@ -12,18 +12,19 @@
     "dev": "node build.mjs && node --disable-warning=ExperimentalWarning dist/server.js",
     "seed": "node --disable-warning=ExperimentalWarning dist/server.js seed",
     "backup": "node --disable-warning=ExperimentalWarning dist/server.js backup",
-    "test": "node build.mjs && tsx --test test/api.test.ts test/records.test.ts"
+    "reset-password": "node --disable-warning=ExperimentalWarning dist/server.js reset-password",
+    "test": "node build.mjs && tsx --test test/api.test.ts test/records.test.ts test/plan.test.ts test/lang.test.ts test/reset.test.ts"
   },
   "devDependencies": {
-    "@types/node": "^22.20.8",
-    "@types/react": "^19.2.0",
-    "@types/react-dom": "^19.2.0",
     "esbuild": "^0.28.2",
-    "playwright": "^1.63.0",
     "react": "^19.2.8",
     "react-dom": "^19.2.8",
+    "@types/react": "^19.2.0",
+    "@types/react-dom": "^19.2.0",
+    "@types/node": "^22.0.0",
     "tsx": "^4.23.12",
-    "typescript": "^6.0.3"
+    "typescript": "^6.0.3",
+    "playwright": "^1.63.0"
   },
   "allowScripts": {
     "esbuild@0.28.2": true
