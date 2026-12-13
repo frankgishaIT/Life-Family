@@ -168,10 +168,43 @@ export function createApp(cfg: Config) {
   // families, invites, roles
   on('POST', '/api/families', ({ uid, body }) => {
     const u = need(uid), id = randomUUID(), name = str(body, 'name', 80), kind = optStr(body, 'kind', 60) || 'Household';
+    // a second family with the same name is usually a double click: ask first
+    if (!body.confirm && store.get("SELECT 1 FROM families f JOIN memberships m ON m.family_id = f.id WHERE m.user_id = ? AND m.role = 'admin' AND f.deleted_at IS NULL AND lower(f.name) = lower(?)", u, name))
+      fail(409, 'You already run a family with this name. Create another one with the same name?');
     store.tx(() => {
       store.run('INSERT INTO families (id, name, kind, created_by, created_at) VALUES (?, ?, ?, ?, ?)', id, name, kind, u, new Date().toISOString());
       store.run('INSERT INTO memberships (user_id, family_id, role, joined_at) VALUES (?, ?, ?, ?)', u, id, 'admin', new Date().toISOString());
       store.audit(u, id, 'Created family', name);
+    });
+    return view(u);
+  });
+  on('PATCH', '/api/families/:id', ({ uid, body, params: [fid] }) => {
+    const u = need(uid), c = store.core();
+    if (R.roleIn(c, u, fid) !== 'admin') fail(403, 'Only an administrator can rename the family.');
+    const name = str(body, 'name', 80), old = c.families.find(f => f.id === fid)!.name;
+    store.tx(() => { store.run('UPDATE families SET name = ? WHERE id = ?', name, fid); store.audit(u, fid, 'Renamed family', `${old} → ${name}`); });
+    return view(u);
+  });
+  // Only an empty family can be deleted: nothing in it may be lost. It is hidden, not erased, so the audit log still makes sense.
+  on('DELETE', '/api/families/:id', ({ uid, params: [fid] }) => {
+    const u = need(uid), c = store.core(), fam = c.families.find(f => f.id === fid);
+    if (!fam || R.roleIn(c, u, fid) !== 'admin') fail(403, 'Only an administrator can delete the family.');
+    const n = (sql: string, id: string) => Number(store.get(sql, id)?.n || 0);
+    if (c.memberships.some(m => m.familyId === fid && m.personId !== u)) fail(409, 'Remove the other members first. Only a family with no one else in it can be deleted.');
+    const left = [
+      [n("SELECT COUNT(*) n FROM accounts WHERE owner_kind = 'family' AND owner_id = ?", fid), 'accounts'],
+      [n("SELECT COUNT(*) n FROM asset_shares WHERE owner_kind = 'family' AND owner_id = ?", fid), 'assets'],
+      [n("SELECT COUNT(*) n FROM documents WHERE owner_kind = 'family' AND owner_id = ? AND archived_at IS NULL", fid), 'documents'],
+      [n("SELECT COUNT(*) n FROM budgets WHERE owner_kind = 'family' AND owner_id = ?", fid) + n("SELECT COUNT(*) n FROM goals WHERE owner_kind = 'family' AND owner_id = ?", fid) + n("SELECT COUNT(*) n FROM debts WHERE owner_kind = 'family' AND owner_id = ?", fid), 'plan'],
+      [n('SELECT COUNT(*) n FROM tasks WHERE family_id = ?', fid) + n("SELECT COUNT(*) n FROM events WHERE owner_kind = 'family' AND owner_id = ?", fid), 'tasks'],
+      [n("SELECT COUNT(*) n FROM messages m JOIN conversations c ON c.id = m.conv_id WHERE c.kind = 'family' AND c.family_id = ?", fid), 'messages'],
+    ].filter(([k]) => Number(k) > 0).map(([, w]) => String(w));
+    if (left.length) fail(409, `This family still has records, so it cannot be deleted: ${left.join(', ')}.`);
+    store.tx(() => {
+      store.run('DELETE FROM invites WHERE family_id = ?', fid);
+      store.run('DELETE FROM memberships WHERE family_id = ?', fid);
+      store.run('UPDATE families SET deleted_at = ? WHERE id = ?', new Date().toISOString(), fid);
+      store.audit(u, null, 'Deleted family', fam!.name);
     });
     return view(u);
   });

@@ -42,12 +42,13 @@ const PATTERNS: [RegExp, string][] = [
   [/^(\w+) must be a date\.$/, '{0} must be a date.'],
   [/^About (.+), which you co-own$/, 'About {0}, which you co-own'],
   [/^(\w+) must be a whole number of at least (\d+)\.$/, '{0} must be a whole number of at least {1}.'],
+  [/^This family still has records, so it cannot be deleted: (.+)\.$/, 'This family still has records, so it cannot be deleted: {0}.'],
 ];
 /** Translate text that came from the server (reasons, errors, audit actions). */
 export function tx(text: string): string {
   if (!text || current === 'en') return text;
   if (DICT[current][text]) return DICT[current][text];
-  for (const [re, key] of PATTERNS) { const m = text.match(re); if (m) return t(key, m.slice(1).map(v => DICT[current][v] || v)); }
+  for (const [re, key] of PATTERNS) { const m = text.match(re); if (m) return t(key, m.slice(1).map(v => v.split(', ').map(w => DICT[current][w] || w).join(', '))); }
   return text;
 }
 

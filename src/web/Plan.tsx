@@ -20,11 +20,13 @@ const acctName = (s: State, a: State['accounts'][number]) => a.name + (a.owner.k
 
 export function Plan(p: P) {
   const { s, ctx } = p;
-  const [tab, setTab] = useState<Tab>('overview');
   const fam = s.families.find(f => f.id === ctx);
   const role = fam ? roleIn(s, ctx) : undefined;
   if (fam && !['admin', 'coadmin', 'parent', 'adult'].includes(role || '')) return <><h1>{t('{0} plan', [fam.name])}</h1><Banner text={t("Budgets, savings and loans of the family are open to its administrators, parents and adults.")} /></>;
   const tabs: [Tab, string][] = [['overview', t('Overview')], ['budgets', t('Budgets')], ['savings', t('Savings')], ['loans', t('Loans')], ...(ctx === 'me' ? [['income', t('Income')] as [Tab, string]] : [])];
+  // the tab is part of the address: /plan/savings
+  const tab = (tabs.some(([k]) => k === p.sub) ? p.sub : 'overview') as Tab;
+  const setTab = (k: Tab) => p.setSub(k === 'overview' ? '' : k);
   return <>
     <h1>{fam ? t("{0} plan", [fam.name]) : t("My plan")}</h1>
     {ctx === 'me' ? <Banner text={t("Your budgets, savings, loans and income are private. Family administrators do not see them.")} /> : role && !['admin', 'coadmin'].includes(role) && <Banner text={t("You can see the family's plan and add to its savings. Only administrators create budgets, goals and loans, or take money out of savings.")} />}

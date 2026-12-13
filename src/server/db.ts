@@ -144,8 +144,10 @@ export class Store {
     this.db.exec(SCHEMA); this.db.exec(TRIGGERS);
     // release 0.4: each person's language (en, rw, fr)
     if (!(this.db.prepare('PRAGMA table_info(users)').all() as Row[]).some(c => c.name === 'lang')) this.db.exec("ALTER TABLE users ADD COLUMN lang TEXT NOT NULL DEFAULT 'en'");
-    this.db.prepare("INSERT OR IGNORE INTO meta (key, value) VALUES ('schema_version', '5')").run();
-    this.db.prepare("UPDATE meta SET value = '5' WHERE key = 'schema_version' AND value IN ('1', '2', '3', '4')").run();
+    // release 0.6: a deleted family is kept (its audit lines still name it) but hidden everywhere
+    if (!(this.db.prepare('PRAGMA table_info(families)').all() as Row[]).some(c => c.name === 'deleted_at')) this.db.exec('ALTER TABLE families ADD COLUMN deleted_at TEXT');
+    this.db.prepare("INSERT OR IGNORE INTO meta (key, value) VALUES ('schema_version', '6')").run();
+    this.db.prepare("UPDATE meta SET value = '6' WHERE key = 'schema_version' AND value IN ('1', '2', '3', '4', '5')").run();
   }
   all(sql: string, ...p: (string | number | null)[]): Row[] { return this.db.prepare(sql).all(...p) as Row[]; }
   get(sql: string, ...p: (string | number | null)[]): Row | undefined { return this.db.prepare(sql).get(...p) as Row | undefined; }
@@ -161,7 +163,7 @@ export class Store {
   /** Loads what the rules need. Fine for one family server; replace with targeted queries as data grows. */
   core(): Core {
     const people = this.all('SELECT id, name FROM users').map(r => ({ id: String(r.id), name: String(r.name) }));
-    const families = this.all('SELECT id, name, kind FROM families').map(r => ({ id: String(r.id), name: String(r.name), kind: String(r.kind) }));
+    const families = this.all('SELECT id, name, kind FROM families WHERE deleted_at IS NULL').map(r => ({ id: String(r.id), name: String(r.name), kind: String(r.kind) }));
     const memberships = this.all('SELECT user_id, family_id, role FROM memberships').map(r => ({ personId: String(r.user_id), familyId: String(r.family_id), role: r.role as Role }));
     const accounts: Account[] = this.all('SELECT * FROM accounts ORDER BY created_at').map(r => ({
       id: String(r.id), name: String(r.name), provider: String(r.provider), type: String(r.type), owner: { kind: r.owner_kind as 'person' | 'family', id: String(r.owner_id) },

@@ -5,7 +5,7 @@ import { t, tx, fmtDate, fmtTime, fmtDateTime } from './i18n';
 export type View = 'home' | 'money' | 'plan' | 'family' | 'ledger' | 'profile' | 'chat' | 'assets' | 'library' | 'more';
 export type Ctx = 'me' | string;
 export type Act = (method: string, path: string, body?: unknown, ok?: string) => Promise<boolean>;
-export type P = { s: State; ctx: Ctx; setCtx: (c: Ctx) => void; act: Act; go: (v: View) => void; openQuick: () => void; put: (s: State) => void; say: (m: string) => void };
+export type P = { s: State; ctx: Ctx; setCtx: (c: Ctx) => void; act: Act; go: (v: View, sub?: string) => void; sub: string; setSub: (sub: string) => void; openQuick: () => void; put: (s: State) => void; say: (m: string) => void };
 
 export const day = (d: string) => fmtDate(new Date(d.slice(0, 10) + 'T12:00:00'), { weekday: 'short', day: 'numeric', month: 'short' });
 export const nameOf = (s: State, id: string) => s.people.find(p => p.id === id)?.name ?? t('Someone');

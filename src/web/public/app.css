@@ -211,3 +211,5 @@ textarea{border:1px solid var(--line);border-radius:10px;padding:8px 10px;backgr
 /* ---- release 0.5: password reset ---- */
 .auth .link{align-self:center;display:block;margin:6px auto 0}
 .auth .stackform .link{align-self:flex-start;margin:0}
+/* ---- release 0.6: family settings ---- */
+button.small.danger{color:#A93226;border-color:#E6B0AA}button.small.danger:disabled{opacity:.5}

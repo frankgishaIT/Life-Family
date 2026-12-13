@@ -2,7 +2,7 @@
 
 Personal, family and money records with privacy per record: a family administrator never sees a member's personal accounts unless that member shares them.
 
-This is **release 0.5**. It covers:
+This is **release 0.6**. It covers:
 
 - Accounts with email and password, sessions, and sign out.
 - Families: create, invite by code (one use, 7 days), join several families, change roles, remove members, leave.
@@ -18,6 +18,8 @@ This is **release 0.5**. It covers:
   - **Savings goals**, kept in an account or outside the app (an ikimina, a SACCO share, a cash box), with the amount to put aside each month and an estimated finish date. Family adults can add to a family goal; only administrators can take money out.
   - **Loans**, borrowed and lent, with what is still owed, interest and fees, repayments, and when it will be paid off.
   - **Income sources** (personal only): salary, business, farm, rent and others, with how much to expect each month. Expected income never changes a balance; marking a payment received records it in the ledger.
+- **Screen addresses** (new in 0.6): each screen has its own address, such as `/money`, `/plan/savings` or `/documents?family=…`, so the browser's Back button, refreshing and bookmarks work.
+- **Family settings** (new in 0.6): an administrator can rename a family, and delete one that is empty (no other members, accounts, assets, documents, plans, tasks, events or messages). Creating a second family with the same name asks first, so a double click does not make twins.
 - **Forgotten passwords** (new in 0.5): "Forgot your password?" on the sign-in page sends a link by email that works once, for 30 minutes. For someone without email, the server operator can make a one-time code (see below). A reset, or changing your password, signs you out on your other devices.
 - **Languages** (new in 0.4): English, Kinyarwanda and French. Each person picks theirs on the sign-in page or in My profile; it is saved with their account, so it follows them to any phone. Only the app's own words change: names, notes and messages stay as people wrote them.
 - On phones the bottom bar is Home, Money, Record, Chat and More; Plan, Family, Assets, Documents, Ledger and your profile are under More.
@@ -125,7 +127,7 @@ The whole database is one file: **`data/app.db`**. Click it in VS Code's file li
 | `debts`, `debt_moves` | Loans, and their repayments, interest and fees (cannot be edited or deleted) |
 | `income_sources`, `income_receipts` | Expected income, and each payment received with its ledger entry |
 | `password_resets` | Reset links and codes, stored only as a hash, each usable once |
-| `meta` | The database version (now `5`; 0.4 added a `lang` column to `users`, 0.5 the `password_resets` table). An older database is upgraded automatically when the app starts. |
+| `meta` | The database version (now `6`; 0.4 added a `lang` column to `users`, 0.5 the `password_resets` table, 0.6 `deleted_at` on `families`: a deleted family is hidden, not erased, so the audit log still makes sense). An older database is upgraded automatically when the app starts. |
 
 Do not edit the database by hand while the app runs. Changes should go through the app, so its rules apply.
 
@@ -225,12 +227,14 @@ src/server/mail.ts     sends email over SMTP (or prints it when no SMTP is set u
 src/server/main.ts     settings and start-up; "backup" command
 src/web/               React app; public/ holds the HTML shell, styles, icons and manifest
 src/web/i18n.ts        languages: t() for screen text, dates in each language
+src/web/route.ts       screen addresses (/money, /plan/savings…)
 src/web/locales/       rw.json and fr.json, the translations
 test/api.test.ts       API and security tests
 test/records.test.ts   tests for assets, documents, files and messages
 test/plan.test.ts      tests for budgets, savings goals, loans, income and net worth
 test/lang.test.ts      tests for languages and translation files
 test/reset.test.ts     tests for password reset and the email sender
+test/family.test.ts    tests for renaming and deleting families
 test/browser.mjs       two-person browser test
 deploy/                Nginx site config and backup script
 ```

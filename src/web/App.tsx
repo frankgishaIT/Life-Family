@@ -6,14 +6,27 @@ import { t, tx, fmtDate, fmtTime, fmtDateTime, Lang, LANGS, getLang, setLang, sa
 import { day, nameOf, roleIn, Icon, I, Row, Banner, Bar, Err, View, Ctx, Act, P, Logo } from './ui';
 import { Assets, Library, Chat, More } from './Records';
 import { Plan } from './Plan';
+import { readRoute, routeUrl } from './route';
 import * as PL from '../shared/plan';
 
 
 export function App() {
   const [s, setS] = useState<State | null>(null);
   const [phase, setPhase] = useState<'loading' | 'signed-out' | 'in'>('loading');
-  const [view, setView] = useState<View>('home');
-  const [ctx, setCtx] = useState<Ctx>('me');
+  // the screen, its tab and the family come from the address, and the address follows them
+  const [start] = useState(readRoute);
+  const [view, setView] = useState<View>(start.view);
+  const [sub, setSub] = useState(start.sub);
+  const [ctx, setCtx] = useState<Ctx>(start.family || 'me');
+  const go = (v: View, tab = '') => { setView(v); setSub(tab); };
+  useEffect(() => {
+    if (phase !== 'in') return;
+    const url = routeUrl({ view, sub, family: ctx === 'me' ? '' : ctx });
+    if (url !== location.pathname + location.search) history.pushState(null, '', url);
+    const label: Record<View, string> = { home: t('Home'), money: t('Money'), plan: t('Plan'), chat: t('Messages'), assets: t('Assets'), library: t('Documents'), family: t('Family'), ledger: t('Ledger & audit'), profile: t('My profile'), more: t('More') };
+    document.title = view === 'home' ? 'Life & Family' : `${label[view]} · Life & Family`;
+  }, [view, sub, ctx, phase]);
+  useEffect(() => { const back = () => { const r = readRoute(); setView(r.view); setSub(r.sub); setCtx(r.family || 'me'); }; addEventListener('popstate', back); return () => removeEventListener('popstate', back); }, []);
   const [quick, setQuick] = useState(false);
   const [toast, setToast] = useState('');
   const [offline, setOffline] = useState(false);
@@ -40,10 +53,10 @@ export function App() {
     catch (e) { const err = e as ApiError; if (err.status === 401) { setS(null); setPhase('signed-out'); } setToast(tx(err.message)); return false; }
   };
   if (phase === 'loading') return <p className="empty">{t("Loading…")}</p>;
-  if (phase === 'signed-out' || !s) return <Auth onIn={x => { setS(x); setPhase('in'); setView('home'); setCtx('me'); }} offline={offline} changeLang={changeLang} resetToken={resetToken} />;
-  if (s.families.length === 0 && view !== 'profile') return <Shell s={s} view={view} setView={setView} act={act} setPhase={setPhase} openQuick={() => setQuick(true)} toast={toast} offline={offline} unread={unread}><Onboarding s={s} act={act} /></Shell>;
-  const p: P = { s, ctx, setCtx, act, go: setView, openQuick: () => setQuick(true), put: setS, say: setToast };
-  return <Shell s={s} view={view} setView={setView} act={act} setPhase={setPhase} openQuick={() => setQuick(true)} toast={toast} offline={offline} unread={unread}>
+  if (phase === 'signed-out' || !s) return <Auth onIn={x => { const r = readRoute(); setS(x); setPhase('in'); setView(r.view); setSub(r.sub); setCtx(r.family || 'me'); }} offline={offline} changeLang={changeLang} resetToken={resetToken} />;
+  if (s.families.length === 0 && view !== 'profile') return <Shell s={s} view={view} setView={v => go(v)} act={act} setPhase={setPhase} openQuick={() => setQuick(true)} toast={toast} offline={offline} unread={unread}><Onboarding s={s} act={act} put={setS} say={setToast} /></Shell>;
+  const p: P = { s, ctx, setCtx, act, go, sub, setSub, openQuick: () => setQuick(true), put: setS, say: setToast };
+  return <Shell s={s} view={view} setView={v => go(v)} act={act} setPhase={setPhase} openQuick={() => setQuick(true)} toast={toast} offline={offline} unread={unread}>
     {['home', 'money', 'plan', 'family', 'assets', 'library'].includes(view) && <ContextBar {...p} />}
     {view === 'home' && <Home {...p} />}
     {view === 'money' && <Money {...p} />}
@@ -148,19 +161,31 @@ function Auth({ onIn, offline, changeLang, resetToken }: { onIn: (s: State) => v
 }
 
 // ---------- first steps ----------
-function Onboarding({ s, act }: { s: State; act: Act }) {
+function Onboarding({ s, act, put, say }: { s: State; act: Act; put: (s: State) => void; say: (m: string) => void }) {
   return <>
     <h1>{t('Welcome, {0}', [s.me.name.split(' ')[0]])}</h1>
     <p className="muted">{t("Start a family space, or join one with an invite code from a family member. You can belong to several families later.")}</p>
-    <div className="grid"><JoinOrCreate s={s} act={act} /></div>
+    <div className="grid"><JoinOrCreate s={s} act={act} put={put} say={say} /></div>
   </>;
 }
-function JoinOrCreate({ s, act }: { s: State; act: Act }) {
+function JoinOrCreate({ s, act, put, say }: { s: State; act: Act; put: (s: State) => void; say: (m: string) => void }) {
   const [name, setName] = useState(t('{0} family', [s.me.name.split(' ').pop()])); const [code, setCode] = useState('');
+  const [busy, setBusy] = useState(false), [err, setErr] = useState('');
+  // the button waits while saving, and a second family with the same name needs a yes: both stop accidental duplicates
+  const create = async (e: React.FormEvent) => {
+    e.preventDefault(); if (busy) return; setBusy(true); setErr('');
+    const send = (confirm: boolean) => api<State>('POST', '/api/families', { name, confirm });
+    try { put(await send(false)); say(t("Family created. You are its administrator.")); }
+    catch (x) {
+      const er = x as ApiError;
+      if (er.status === 409 && window.confirm(tx(er.message))) { try { put(await send(true)); say(t("Family created. You are its administrator.")); } catch (y) { setErr(tx((y as Error).message)); } }
+      else if (er.status !== 409) setErr(tx(er.message));
+    } finally { setBusy(false); }
+  };
   return <>
-      <section className="card"><h2>{t("Start a family")}</h2><form className="stackform" onSubmit={e => { e.preventDefault(); act('POST', '/api/families', { name }, t("Family created. You are its administrator.")); }}>
+      <section className="card"><h2>{t("Start a family")}</h2><form className="stackform" onSubmit={create}>
         <label className="lbl" htmlFor="fn">{t("Family name")}</label><input id="fn" value={name} onChange={e => setName(e.target.value)} required />
-        <button className="small">{t("Create family")}</button></form></section>
+        <Err e={err} /><button className="small" disabled={busy}>{busy ? t("Please wait…") : t("Create family")}</button></form></section>
       <section className="card"><h2>{t("Join with a code")}</h2><form className="stackform" onSubmit={e => { e.preventDefault(); act('POST', '/api/invites/accept', { code }, t("You joined the family.")); }}>
         <label className="lbl" htmlFor="jc">{t("Invite code")}</label><input id="jc" value={code} autoCapitalize="characters" onChange={e => setCode(e.target.value.toUpperCase())} placeholder={t("8 letters and numbers")} required />
         <button className="small">{t("Join family")}</button></form></section>
@@ -322,11 +347,29 @@ function QuickAdd(p: P & { close: () => void }) {
 }
 
 // ---------- family ----------
+function FamilySettings(p: P) {
+  const { s, ctx, act } = p;
+  const fam = s.families.find(f => f.id === ctx)!;
+  const [name, setName] = useState(fam.name), [open, setOpen] = useState(false);
+  const alone = s.memberships.filter(m => m.familyId === ctx).length === 1;
+  return <section className="card wide"><div className="between"><h2>{t('Family settings')}</h2><button className="link" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? t('Close') : t('Rename or delete')}</button></div>
+    {open && <div className="grid2">
+      <form className="stackform consent" onSubmit={e => { e.preventDefault(); act('PATCH', `/api/families/${ctx}`, { name }, t('Family renamed')); }}>
+        <b>{t('Rename')}</b>
+        <label className="lbl" htmlFor="frn">{t("Family name")}</label><input id="frn" value={name} onChange={e => setName(e.target.value)} required maxLength={80} />
+        <button className="small" disabled={!name.trim() || name.trim() === fam.name}>{t('Save name')}</button></form>
+      <div className="consent"><b>{t('Delete this family')}</b>
+        <p className="muted small-t">{alone ? t('Only an empty family can be deleted: no accounts, assets, documents, plans, tasks, events or messages. Its history stays in the audit log.') : t('Remove the other members first. Only a family with no one else in it can be deleted.')}</p>
+        <button className="small ghost danger" disabled={!alone} onClick={async () => { if (window.confirm(t('Delete "{0}"? This cannot be undone.', [fam.name])) && await act('DELETE', `/api/families/${ctx}`, undefined, t('Family deleted'))) p.setCtx('me'); }}>{t('Delete family')}</button></div>
+    </div>}
+  </section>;
+}
+
 function FamilyView(p: P) {
   const { s, ctx, act } = p;
   if (ctx === 'me') return <>
     <h1>{t("My families")}</h1>
-    <div className="grid">{s.families.map(f => <button key={f.id} className="card pick" onClick={() => p.setCtx(f.id)}><h2>{f.name}</h2><span className="muted">{t('You are {0}', [t(R.ROLE_LABEL[roleIn(s, f.id)!]).toLowerCase()])}</span></button>)}<JoinOrCreate s={s} act={act} /></div>
+    <div className="grid">{s.families.map(f => <button key={f.id} className="card pick" onClick={() => p.setCtx(f.id)}><h2>{f.name}</h2><span className="muted">{t('You are {0}', [t(R.ROLE_LABEL[roleIn(s, f.id)!]).toLowerCase()])}</span></button>)}<JoinOrCreate s={s} act={act} put={p.put} say={p.say} /></div>
   </>;
   const fam = s.families.find(f => f.id === ctx)!; const myRole = roleIn(s, ctx)!;
   const members = s.memberships.filter(m => m.familyId === ctx);
@@ -336,6 +379,7 @@ function FamilyView(p: P) {
     <h1>{fam.name}</h1>
     <Banner text={t("You see only what each member has shared with this family. Personal accounts stay private, whatever the role.")} />
     <div className="grid">
+      {myRole === 'admin' && <FamilySettings {...p} />}
       <section className="card wide"><h2>{t("Members")}</h2>
         {members.map(m => <div key={m.personId} className="row"><span className="av">{nameOf(s, m.personId)[0]}</span><div className="grow"><div className="t">{nameOf(s, m.personId)}{m.personId === s.me.id ? t(" (you)") : ''}</div><div className="s">{t(R.ROLE_LABEL[m.role])}</div></div>
           {manage && m.personId !== s.me.id && !(myRole === 'coadmin' && m.role === 'admin') && <><label className="sr" htmlFor={`r-${m.personId}`}>{t("Role")}</label>
